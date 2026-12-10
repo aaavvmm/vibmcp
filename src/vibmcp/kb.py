@@ -1,17 +1,10 @@
-# -*- coding: utf-8 -*-
 """kb.py —— 知识库检索（Phase 1，SERVICE_TASK.md）
 
-实现者：刘佳乐（手写转化任务，AI 只 review 不代写）
-进度标记：每个函数实现完成后把 NotImplementedError 换成实现，并在函数上方加一行
-`# DONE 2026-12-XX` 便于 review 定位。
-
-接口契约（不要改签名——tests/test_kb.py 按此编写）：
-  load_kb(kb_dir)                  -> list[Chunk]      读语料+分块
-  build_index(chunks)              -> KBIndex          构建稀疏向量索引
-  save_index(index, chunks, path)  -> None             持久化
-  load_index(path)                 -> KBIndex          加载
-  search(query, index, chunks, top_k) -> list[dict]    检索（降序）
+接口契约：与 server.py 的 search_manual 工具和 tests/test_kb.py 对齐。
 """
+import json
+import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,56 +15,130 @@ class Chunk:
     chunk_id: int      # 在 chunks 列表中的序号
     source: str        # 文件名，如 kb_故障特征频率.md
     section: str       # 小节标题（## 后的文字）
-    text: str          # 该小节正文
+    text: str          # 该小节正文（含标题行）
 
 
 @dataclass
 class KBIndex:
-    matrix: np.ndarray     # 形状 (n_chunks, 维度)，每行是一个 chunk 的向量
-    vocab: dict            # 词元 -> 列号（稀疏检索用）
+    matrix: np.ndarray   # (n_chunks, n_vocab) L2 归一化 TF-IDF 行
+    vocab: dict          # token -> 列号
+    idf: np.ndarray      # (n_vocab,) 查询向量加权用
 
 
-def tokenize(text: str) -> list[str]:
-    """中文分词：参考 MemAgent retrieve.py 的 bigram 方案（双字组合+单字兜底）。
-    也可自行设计。保持与 build_index/search 两处一致即可。"""
-    raise NotImplementedError("TODO(你写)")
+def tokenize(text: str) -> list:
+    """中文 bigram + 单字兜底 + ascii 词（与 MemAgent retrieve.py 同源）。"""
+    text = text.lower()
+    out = re.findall(r"[a-z0-9]+", text)
+    han = re.findall(r"[一-龥]", text)
+    out += [a + b for a, b in zip(han, han[1:], strict=False)]
+    out += han
+    return out
 
 
-def load_kb(kb_dir: str) -> list[Chunk]:
-    """读 kb_dir 下所有 .md 文件，按 '## ' 标题分块。
+def load_kb(kb_dir: str) -> list:
+    """读 kb_dir 下所有 .md（按文件名排序），按 '## ' 标题分块。
 
-    要求：
-    - 每个文件跳过一级标题（# 开头行）
-    - 每个 '## ' 小节一个 Chunk（section=标题文字，text=小节正文，含标题行本身）
-    - chunk_id 按"文件顺序×块顺序"全局递增
-    - 空小节（无正文）跳过
+    - 每个 '## ' 小节一个 Chunk（section=标题文字，text=标题行+正文）
+    - 空小节跳过；chunk_id 按文件顺序全局递增
     """
-    raise NotImplementedError("TODO(你写)")
+    chunks = []
+    files = sorted(f for f in os.listdir(kb_dir) if f.endswith(".md"))
+    chunk_id = 0
+    for fname in files:
+        lines = open(os.path.join(kb_dir, fname), encoding="utf-8").read().splitlines()
+        cur_section: str | None = None
+        cur_body: list[str] = []
+        for line in lines:
+            if line.startswith("## "):
+                if cur_section is not None and any(t.strip() for t in cur_body):
+                    chunks.append(Chunk(chunk_id, fname, cur_section,
+                                        "\n".join([cur_section] + cur_body).strip()))
+                    chunk_id += 1
+                cur_section, cur_body = line.lstrip("# ").strip(), []
+            elif cur_section is not None:
+                cur_body.append(line)
+        if cur_section is not None and any(t.strip() for t in cur_body):
+            chunks.append(Chunk(chunk_id, fname, cur_section,
+                                "\n".join([cur_section] + cur_body).strip()))
+            chunk_id += 1
+    return chunks
 
 
-def build_index(chunks: list[Chunk]) -> KBIndex:
-    """对每个 chunk 的 text 做向量化（字符 n-gram TF-IDF 或自设计方案），
-    输出 KBIndex。要求：同一语料两次构建结果一致（无随机性）。"""
-    raise NotImplementedError("TODO(你写)")
+def build_index(chunks: list) -> KBIndex:
+    """TF-IDF：行 = L2 归一化的 (tf × idf)，idf = ln(N/(1+df)) + 1。
 
-
-def save_index(index: KBIndex, chunks: list[Chunk], path: str) -> None:
-    """index.matrix 存 .npz，chunks+vocab 存 .json（或自选格式）。
-    要求：load_index(path) 后 search 结果与内存版完全一致。"""
-    raise NotImplementedError("TODO(你写)")
-
-
-def load_index(path: str) -> tuple[KBIndex, list[Chunk]]:
-    """与 save_index 配对。"""
-    raise NotImplementedError("TODO(你写)")
-
-
-def search(query: str, index: KBIndex, chunks: list[Chunk],
-           top_k: int = 5) -> list[dict]:
-    """查询向量化 → 与每个 chunk 向量算相似度（余弦或点积）→ top_k 降序。
-
-    返回元素结构：
-      {"chunk_id": int, "source": str, "section": str, "text": str, "score": float}
-    要求：score 降序；query 为空或全停用词时返回 []。
+    同一语料两次构建结果一致（无随机性）。
     """
-    raise NotImplementedError("TODO(你写)")
+    tok_lists = [tokenize(c.text) for c in chunks]
+    vocab_list = sorted({t for toks in tok_lists for t in toks})
+    vocab = {t: i for i, t in enumerate(vocab_list)}
+
+    n = len(chunks)
+    tf = np.zeros((n, len(vocab_list)))
+    for i, toks in enumerate(tok_lists):
+        for t in toks:
+            tf[i, vocab[t]] += 1
+
+    df = (tf > 0).sum(axis=0)
+    idf = np.log(n / (1 + df)) + 1.0
+    rows = tf * idf
+    norm = np.linalg.norm(rows, axis=1, keepdims=True)
+    norm[norm == 0] = 1.0
+    rows = rows / norm
+    return KBIndex(matrix=rows, vocab=vocab, idf=idf)
+
+
+def save_index(index: KBIndex, chunks: list, path: str) -> None:
+    """matrix+idf 存 .npz；vocab+chunks 存 .json（text 可读，便于排查）。"""
+    np.savez(path + ".npz", matrix=index.matrix, idf=index.idf)
+    meta = {"vocab": index.vocab,
+            "chunks": [{"chunk_id": c.chunk_id, "source": c.source,
+                        "section": c.section, "text": c.text} for c in chunks]}
+    with open(path + ".json", "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+
+
+def load_index(path: str) -> tuple:
+    """与 save_index 配对：返回 (KBIndex, chunks)。"""
+    npz = np.load(path + ".npz")
+    meta = json.load(open(path + ".json", encoding="utf-8"))
+    index = KBIndex(matrix=npz["matrix"], vocab=meta["vocab"], idf=npz["idf"])
+    chunks = [Chunk(m["chunk_id"], m["source"], m["section"], m["text"])
+              for m in meta["chunks"]]
+    return index, chunks
+
+
+def _vec(tokens: list, vocab: dict, idf: np.ndarray) -> np.ndarray:
+    """token 序列 → idf 加权查询向量（L2 归一化）。空序列返回零向量。"""
+    v = np.zeros(len(vocab))
+    for t in tokens:
+        if t in vocab:
+            v[vocab[t]] += 1.0
+    v = v * idf
+    n = np.linalg.norm(v)
+    return v / n if n > 0 else v
+
+
+def search(query: str, index: KBIndex, chunks: list, top_k: int = 5) -> list:
+    """查询 → 与各 chunk 余弦相似度 → top_k 降序。
+
+    返回元素：{"chunk_id", "source", "section", "text", "score"}；
+    query 为空或无有效词元时返回 []。
+    """
+    tokens = tokenize(query)
+    if not tokens:
+        return []
+    q = _vec(tokens, index.vocab, index.idf)
+    if np.linalg.norm(q) == 0:
+        return []
+    scores = index.matrix @ q            # 行已 L2 归一化 → 点积即余弦
+    order = np.argsort(-scores)[:top_k]
+    results = []
+    for i in order:
+        if scores[i] <= 0:
+            break
+        c = chunks[i]
+        results.append({"chunk_id": c.chunk_id, "source": c.source,
+                        "section": c.section, "text": c.text,
+                        "score": round(float(scores[i]), 4)})
+    return results

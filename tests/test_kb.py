@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """kb.py 测试（Phase 1）—— 先写测试再实现（TDD 次序）
 
 用法：实现 kb.py 的一个函数后，把对应 test 的 skip 标记去掉跑一遍。
@@ -12,11 +11,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import pytest
 
-from vibmcp.kb import Chunk, load_kb, build_index, search
+from vibmcp.kb import build_index, load_kb, search
+
 
 def _kb_implemented() -> bool:
     """kb.py 实现完成前自动跳过本文件全部测试（CI 保持绿）；实现后自动激活。"""
     import inspect
+
     from vibmcp import kb as kb_mod
     src = inspect.getsource(kb_mod)
     return "NotImplementedError" not in src
@@ -90,7 +91,7 @@ def test_recall_eval():
 
     达不到就先分析失败查询（分块？分词？评分？），再调实现——这就是 RAG 评测的方法。
     """
-    from vibmcp.kb import save_index, load_index
+    from vibmcp.kb import load_index, save_index
 
     chunks = load_kb(KB_DIR)
     index = build_index(chunks)
