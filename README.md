@@ -11,7 +11,7 @@
 - **物理证据融合诊断引擎**：谐波信噪比（harmonic prominence）+ 边带证据 + 峭度辅证
   加权融合，无需训练数据，输出置信度 + 完整证据链
 - **自适应诊断 Harness**：置信度门控 → 共振带搜索 → 分段谱平均（Welch）→ 证据对比裁决，
-  附完整决策轨迹（trace）。极端噪声（-10dB）下比单次诊断 **+5pp**，其余场景不劣化
+  附完整决策轨迹（trace）。极端噪声（-10dB）下比单次诊断 有所提升，+5 dB 时由 90% 降至 88%（合成数据）
 - **自闭环评测**：内置合成故障信号发生器（ground truth 已知），一条命令出准确率曲线：
   90% @ +5dB / 85% @ 0dB / 75% @ -5dB / 48% @ -10dB
 - **应用外壳**：单文件 HTML 诊断报告（证据链表格 + 波形/包络谱图 base64 内嵌，
@@ -38,13 +38,61 @@ claude mcp add vibmcp -- <项目路径>/.venv/Scripts/python -m vibmcp.server
 Agent 会自主执行：`load_signal → run_harness → 解读 trace → generate_report`，
 产出 `output/report_*.html`。
 
-## 工具清单（11 个）
+## REST 服务与部署
+
+从仓库根目录运行，Python 3.10+。使用虚拟环境时先激活它。
+
+~~~bash
+python -m pip install -e ".[dev]"
+python -m vibmcp.api
+~~~
+
+浏览器打开 http://127.0.0.1:8000/docs 可交互调用。也可使用 Docker Desktop 或启用 BuildKit 的 Docker。
+
+~~~bash
+docker build -t vibmcp:local .
+docker run -d --name vibmcp -p 127.0.0.1:8000:8000 -v vibmcp-output:/app/output vibmcp:local
+curl http://127.0.0.1:8000/healthz
+~~~
+
+首次启动等待健康检查通过。构建参数 PYTHON_IMAGE 可指向兼容的 Python 3.12 slim 镜像。
+
+| 接口 | 用法 |
+|---|---|
+| GET /healthz | 检查进程存活，不探测磁盘或知识库 |
+| POST /v1/diagnose | JSON 字段 signal（512 至 100 万个有限采样值）、fr（转频 Hz）、fs（默认 12000 Hz）、machine（默认 cwru，也支持 mfpt、pu） |
+| GET /v1/jobs | 按写入顺序倒排，limit 默认 20，最大 100，offset 默认 0 |
+| GET /v1/jobs/{job_id} | 返回诊断证据及 UTC 创建时间 |
+| GET /v1/kb/search | q 为手册查询词，top_k 取 1 至 10，默认 4。只返回检索结果 |
+
+启动后，在另一个装好项目的 Python 终端运行以下示例。重启服务后可用相同 job_id 回查。
+
+~~~python
+import httpx
+from vibmcp.synth import synth_signal
+
+x, meta = synth_signal("BPFI", seed=0, snr_db=5)
+with httpx.Client(base_url="http://127.0.0.1:8000", timeout=20) as client:
+    payload = {"signal": x.tolist(), "fr": meta["fr"], "fs": meta["fs"]}
+    report = client.post("/v1/diagnose", json=payload).raise_for_status().json()
+    print(report["job_id"], report["verdict"])
+    print(client.get("/v1/kb/search", params={"q": "内圈故障"}).json())
+~~~
+
+短波形、恒定信号和未知预设返回 400，报告不存在返回 404，字段校验失败返回 422，手册不可用返回 503，意外异常返回 500。
+
+- VIBMCP_OUT 默认 output，包含 jobs.sqlite3 和 api_log.jsonl。SQLite 保存报告，不保存原始波形。容器重建时复用同一个输出卷。
+- VIBMCP_KB 默认 kb，VIBMCP_KB_INDEX 默认 data/kb_index（文件前缀）。首次检索生成索引，手册章节变更后重新构建。索引可重建，无需备份。
+- 本地单进程演示，未设置用户认证或租户隔离。请仅绑定本机，所有能访问服务的人都可以查看历史记录。
+
+## 工具清单（12 个）
 
 | 工具 | 作用 |
 |---|---|
 | `list_signals` / `load_signal` | 数据获取（文件 / 内置合成信号） |
 | `signal_stats` / `envelope_spectrum_tool` / `bearing_freqs` | 观察：时域指标、包络谱主峰、特征频率 |
 | `diagnose_signal` | 单次物理证据融合诊断 |
+| search_manual | 手册 TF-IDF 检索，返回来源、章节和匹配分数 |
 | `run_harness` | 自适应诊断会话（门控/搜索/谱平均 + trace） |
 | `compare_harness` / `run_evaluation` | 批量评测：baseline vs harness 对照、准确率曲线 |
 | `synth_signal_tool` / `generate_report` | 合成信号生成 / HTML 报告 |
@@ -54,7 +102,7 @@ Agent 会自主执行：`load_signal → run_harness → 解读 trace → genera
 ```
 MCP 客户端(LLM Agent)          Python 内核                 外壳
 ┌──────────────────┐   stdio   ┌──────────────────┐      ┌─────────────┐
-│ 编排/解释/提问    │ ←──────→ │ server.py (11工具)│ ───→ │ HTML 报告    │
+│ 编排/解释/提问    │ ←──────→ │ server.py (12工具)│ ───→ │ HTML 报告    │
 │ 按 docstring 决策 │          │ diagnose.py 引擎  │      │ (证据链+谱图)│
 └──────────────────┘          │ harness.py 运行时 │      └─────────────┘
                               │ analysis/bearing  │
@@ -85,7 +133,7 @@ MCP 客户端(LLM Agent)          Python 内核                 外壳
 SNR +5dB: baseline 90%  harness 88%   (升级率 50%)
 SNR  0dB: baseline 85%  harness 85%   (升级率 48%)
 SNR -5dB: baseline 75%  harness 75%   (升级率 45%)
-SNR -10dB: baseline 48% harness 52%   (升级率 42%)  ← +5pp
+SNR -10dB: baseline 48% harness 52%   (升级率 42%)
 ```
 
 复现：`compare_harness(n_per_class=8, snr_db=...)` 或 server 的 `run_evaluation`。

@@ -1,37 +1,23 @@
-"""kb.py 测试（Phase 1）—— 先写测试再实现（TDD 次序）
+"""分块、检索与 10 条固定查询的关键词命中评测。"""
 
-用法：实现 kb.py 的一个函数后，把对应 test 的 skip 标记去掉跑一遍。
-评测集（recall 部分）：10 条查询 → 期望命中的小节关键词。
-跑全量召回评测用 tests 末尾的 test_recall_eval（实现完成后启用）。
-"""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-import pytest
 
 from vibmcp.kb import build_index, load_kb, search
-
-
-def _kb_implemented() -> bool:
-    """kb.py 实现完成前自动跳过本文件全部测试（CI 保持绿）；实现后自动激活。"""
-    import inspect
-
-    from vibmcp import kb as kb_mod
-    src = inspect.getsource(kb_mod)
-    return "NotImplementedError" not in src
-
-pytestmark = pytest.mark.skipif(not _kb_implemented(), reason="kb.py Phase 1 未实现")
 
 KB_DIR = os.path.join(os.path.dirname(__file__), "..", "kb")
 
 
 # ---------- 分块 ----------
 
+
 def test_load_kb_chunks(tmp_path):
     (tmp_path / "t.md").write_text(
-        "# 标题\n\n## 小节A\n内容A1\n内容A2\n\n## 小节B\n内容B\n", encoding="utf-8")
+        "# 标题\n\n## 小节A\n内容A1\n内容A2\n\n## 小节B\n内容B\n", encoding="utf-8"
+    )
     chunks = load_kb(str(tmp_path))
     assert len(chunks) == 2
     assert chunks[0].section == "小节A"
@@ -47,6 +33,7 @@ def test_load_kb_real_corpus():
 
 
 # ---------- 索引与检索 ----------
+
 
 def test_build_and_search_roundtrip(tmp_path):
     chunks = load_kb(KB_DIR)
@@ -80,13 +67,7 @@ EVAL_QUERIES = [
 ]
 
 
-def _tmp_index_path():
-    p = os.path.join(os.path.dirname(__file__), "..", "data", "kb_index_test")
-    os.makedirs(p, exist_ok=True)
-    return os.path.join(p, "index")
-
-
-def test_recall_eval():
+def test_recall_eval(tmp_path):
     """recall@5 与 MRR：目标 recall@5 >= 0.8（稀疏检索在该语料上的合理水位）。
 
     达不到就先分析失败查询（分块？分词？评分？），再调实现——这就是 RAG 评测的方法。
@@ -95,8 +76,8 @@ def test_recall_eval():
 
     chunks = load_kb(KB_DIR)
     index = build_index(chunks)
-    save_index(index, chunks, _tmp_index_path())
-    index2, chunks2 = load_index(_tmp_index_path())
+    save_index(index, chunks, str(tmp_path / "nested" / "index"))
+    index2, chunks2 = load_index(str(tmp_path / "nested" / "index"))
 
     hits, rr, n = 0, 0.0, 0
     for query, expect in EVAL_QUERIES:

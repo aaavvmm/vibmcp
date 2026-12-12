@@ -8,3 +8,7 @@ NOTES.md
 项目详解.md
 RAG_TOOL_TASK.md
 reference/
+data/
+.coverage
+.ruff_cache/
+.mypy_cache/

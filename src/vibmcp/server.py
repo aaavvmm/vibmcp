@@ -1,5 +1,5 @@
 """
-VibMCP MCP Server —— 9 个工具, stdio 传输
+VibMCP MCP Server —— 12 个工具, stdio 传输
 =========================================
 工具设计面向 Agent 编排:
   - 中间工具返回 JSON 文本摘要, 供 LLM 推理并决定下一步
@@ -299,6 +299,20 @@ def synth_signal_tool(
 
 
 # ---------- 批量评测(出数字) ----------
+
+
+@mcp.tool()
+@_toollog
+def search_manual(query: str, top_k: int = 4) -> str:
+    """检索工业知识库（轴承手册/故障案例），返回带出处的手册段落。
+
+    诊断后需要引用手册原文、或用户咨询维护知识时使用；
+    返回 [{source, section, text, score}]——只检索不生成，综合解释由你完成。"""
+    from . import kb
+
+    index, chunks = kb.manual_index()
+    rs = kb.search(query, index, chunks, top_k=max(1, min(top_k, 10)))
+    return _j({"query": query, "results": rs})
 
 
 @mcp.tool()
