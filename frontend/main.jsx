@@ -65,6 +65,123 @@ function Wave({ x, fs }) {
     </>
   );
 }
+
+function Evidence({ r }) {
+  const [bin, setBin] = useState(null);
+  if (!r.spectrum) return <p>旧报告未保存频谱与手册快照。</p>;
+  const { hz, amplitude: y } = r.spectrum;
+  const max = Math.max(...y) || 1;
+  const end = hz.at(-1) || 1;
+  const expected = r.char_freqs[r.verdict]?.hz;
+  const index =
+    bin !== null && bin < hz.length ? bin : y.indexOf(Math.max(...y));
+  const path = y
+    .map(
+      (v, i) =>
+        (i ? "L" : "M") + (hz[i] * 500) / end + " " + (150 - (145 * v) / max),
+    )
+    .join(" ");
+  const refs = r.references;
+  const status = r.review ? "低置信度，请复核" : "请结合工况核验";
+  const summary =
+    r.settings.machine.toUpperCase() +
+    " · " +
+    r.settings.fs +
+    " Hz 采样 · " +
+    r.settings.fr +
+    " Hz 转频";
+  const lines = [
+    "VibMCP 轴承诊断报告",
+    r.job_id,
+    r.created_at,
+    summary,
+    names[r.verdict] + " · " + r.verdict + " · 规则置信度 " + r.confidence,
+    status,
+    ...r.notes,
+    ...Object.entries(r.evidence).map(
+      ([k, v]) =>
+        k + " " + r.char_freqs[k].hz + " Hz · 谐波族得分 " + v.family_score,
+    ),
+    "手册依据（不作为实测证据）",
+    ...refs.map(
+      (h, i) =>
+        "[" + (i + 1) + "] " + h.source + " / " + h.section + "\n" + h.text,
+    ),
+    ...(!refs.length ? ["无可核对引用"] : []),
+    "执行记录",
+    ...r.trace,
+  ];
+  return (
+    <div className="audit">
+      <h4>包络谱 · 相对幅值</h4>
+      <svg
+        aria-label="包络谱"
+        viewBox="0 0 500 154"
+        className="spectrum"
+        onPointerMove={(e) => {
+          const b = e.currentTarget.getBoundingClientRect();
+          setBin(
+            Math.round(((e.clientX - b.left) / b.width) * (hz.length - 1)),
+          );
+        }}
+        onPointerLeave={() => setBin(null)}
+      >
+        <path d={path} stroke="#50e5cb" strokeWidth="1.6" fill="none" />
+        {expected && expected <= end && (
+          <path
+            d={"M" + (expected * 500) / end + " 0v150"}
+            stroke="#ffc362"
+            strokeWidth="2"
+            strokeDasharray="6 4"
+          />
+        )}
+        <path d={"M" + (hz[index] * 500) / end + " 0v150"} stroke="white" />
+      </svg>
+      <div className="row">
+        <small>0 Hz</small>
+        <b>
+          {hz[index].toFixed(1)} Hz · {((100 * y[index]) / max).toFixed(1)}%
+        </b>
+        <small>{end.toFixed(0)} Hz</small>
+      </div>
+      {expected && (
+        <p>
+          理论基频 {expected} Hz
+          {expected <= end ? "（橙色虚线）" : "（超出图示范围）"}
+        </p>
+      )}
+      <small>{summary}</small>
+      <h4>自动执行记录</h4>
+      {r.trace.map((t) => (
+        <p key={t}>{t}</p>
+      ))}
+      <b>{status}</b>
+      <h4>手册依据</h4>
+      {!refs.length && <p>无可核对引用，仅展示算法结果。</p>}
+      {refs.map((h, i) => (
+        <details key={h.chunk_id}>
+          <summary>
+            [{i + 1}] {h.section}
+          </summary>
+          <small>
+            {h.source} · 相似度 {h.score}
+          </small>
+          <p>{h.text}</p>
+        </details>
+      ))}
+      <a
+        download={r.job_id + ".txt"}
+        href={
+          "data:text/plain;charset=utf-8," +
+          encodeURIComponent(lines.join("\n\n"))
+        }
+      >
+        <Download size={16} />
+        导出诊断报告
+      </a>
+    </div>
+  );
+}
 function App({ sample }) {
   const [tab, T] = useState(0),
     [input, I] = useState(sample),
@@ -160,6 +277,7 @@ function App({ sample }) {
           />
         </div>
       ))}
+      <Evidence key={r.job_id} r={r} />
       {r.notes.map((n) => (
         <p key={n}>{n}</p>
       ))}

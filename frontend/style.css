@@ -219,3 +219,28 @@ h2 {
     height: 160px;
   }
 }
+
+.spectrum {
+  width: 100%;
+  background: #102c3d;
+  border-radius: 8px;
+  cursor: crosshair;
+}
+.audit {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.audit details {
+  padding: 12px;
+  background: #f3f7fa;
+  margin: 8px 0;
+  border-radius: 8px;
+}
+.audit summary {
+  cursor: pointer;
+  color: #00675b;
+  font-weight: 600;
+}
+.audit a {
+  margin: 16px 0;
+}

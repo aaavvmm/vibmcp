@@ -45,20 +45,25 @@ try {
   const click = (name) => page.getByRole("button", { name }).click();
   await click("开始诊断");
   await page.getByText("内圈故障 · BPFI").waitFor();
+  await page.locator(".spectrum").waitFor();
+  await page.locator("summary").first().click();
+  await page.locator("details[open]").getByText(/kb_故障特征频率/).waitFor();
+  const link = await page.getByText("导出诊断报告").getAttribute("href");
+  if (!decodeURIComponent(link).includes("[1] kb_故障特征频率"))
+    throw Error("missing source");
   await click("查阅手册");
   await page.locator("section h3").first().waitFor();
   await click("历史记录");
   await page.locator(".job").first().click();
   await page.getByText("内圈故障 · BPFI").waitFor();
+  await page.locator(".spectrum").waitFor();
   await page.setViewportSize({ width: 375, height: 810 });
   await click("诊断工作台");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "bad.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from("1,2"),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "bad.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("1,2"),
+  });
   await page.getByRole("alert").waitFor();
   if (
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)

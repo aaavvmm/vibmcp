@@ -36,6 +36,9 @@ def test_diagnose_happy_path(tmp_path):
     assert r.status_code == 200
     body = r.json()
     assert body["verdict"] == "BPFI"
+    assert "BPFI" in body["references"][0]["section"]
+    assert body["spectrum"]["hz"][1] == m["fs"] / 8192
+    assert max(body["spectrum"]["amplitude"]) > 0
     assert 0 <= body["confidence"] <= 1
     # API 层断言结构正确性；谐波族数字由引擎层测试（test_diagnose_accuracy）负责
     assert set(body["evidence"]) == {"BPFI", "BPFO", "BSF", "FTF"}
@@ -132,3 +135,16 @@ def test_flat_signal():
     r = client.post("/v1/diagnose", json={"signal": [0.0] * 512, "fr": 30})
     assert r.status_code == 400
     assert not client.get("/v1/jobs").json()["items"]
+
+
+def test_reference_routes(monkeypatch, tmp_path):
+    from vibmcp.workflow import references
+
+    trace = []
+    assert len(references({"verdict": "normal", "confidence": 0.8}, trace)) == 1
+    refs = references({"verdict": "BPFI", "confidence": 0.4}, trace)
+    assert "置信度不足" in refs[1]["section"]
+    assert not references({"verdict": "unknownxyz", "confidence": 0.8}, trace)
+    monkeypatch.setenv("VIBMCP_KB", str(tmp_path / "absent"))
+    assert not references({"verdict": "BPFI", "confidence": 0.4}, trace)
+    assert "不可用" in trace[-1]

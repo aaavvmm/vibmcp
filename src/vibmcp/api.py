@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import jobs, kb
-from .diagnose import diagnose
+from .workflow import analyze
 
 app = FastAPI(
     title="VibMCP REST API",
@@ -112,7 +112,7 @@ def run_diagnose(req: DiagnoseRequest) -> dict:
             raise ValueError("signal 太短（<512 点），无法做谱分析")
         if np.all(x == x[0]):
             raise ValueError("恒定信号缺少振动信息")
-        r = diagnose(x, req.fs, req.fr, machine=req.machine)
+        r = analyze(x, req.fs, req.fr, machine=req.machine)
     except ValueError as e:
         _jlog("diagnose_error", error=str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e
