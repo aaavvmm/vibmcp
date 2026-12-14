@@ -152,6 +152,21 @@ function Evidence({ r }) {
       )}
       <small>{summary}</small>
       <h4>自动执行记录</h4>
+      {r.agent && (
+        <details>
+          <summary>
+            {r.agent.mode === "model" ? "模型方案已采用" : "已回退到本地规则"} ·{" "}
+            {r.agent.ms} ms
+          </summary>
+          <p>
+            {r.agent.model} · {r.agent.tokens} tokens
+          </p>
+          <p>模型建议：{r.agent.proposed.join(" → ") || "无"}</p>
+          <p>
+            执行路径：{r.agent.executed.join(" → ")} {r.agent.reason}
+          </p>
+        </details>
+      )}
       {r.trace.map((t) => (
         <p key={t}>{t}</p>
       ))}
@@ -183,6 +198,7 @@ function Evidence({ r }) {
   );
 }
 function App({ sample }) {
+  const [agent, setAgent] = useState(false);
   const [tab, T] = useState(0),
     [input, I] = useState(sample),
     [file, F] = useState("合成样例 · BPFI"),
@@ -403,13 +419,25 @@ function App({ sample }) {
                   </button>
                 </div>
                 <p>CSV 每行一个采样值，无表头。导入后请核实采样率与转频。</p>
+                <label className="agent-switch">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={agent}
+                    onChange={(e) => {
+                      setAgent(e.target.checked);
+                      R(null);
+                    }}
+                  />
+                  LangGraph 模型选路 · 可能计费
+                </label>
                 <button
                   className="primary"
                   disabled={busy}
                   onClick={() =>
                     run(async () => {
                       R(null);
-                      R(await api("/v1/diagnose", input));
+                      R(await api("/v1/diagnose", { ...input, agent }));
                     })
                   }
                 >

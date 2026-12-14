@@ -9,7 +9,7 @@ from .diagnose import diagnose_from_spectrum
 REVIEW_THRESHOLD = 0.6
 
 
-def references(result: dict, trace: list) -> list:
+def references(result: dict, trace: list, selected: list[str] | None = None) -> list:
     verdict = result["verdict"]
     targets = ["包络谱判读规范" if verdict == "normal" else verdict]
     if result["confidence"] < REVIEW_THRESHOLD:
@@ -17,7 +17,7 @@ def references(result: dict, trace: list) -> list:
     refs = []
     try:
         index, chunks = kb.manual_index()
-        for target in targets:
+        for target in targets if selected is None else selected:
             hits = kb.search(target, index, chunks, top_k=10)
             match = next((h for h in hits if target in h["section"]), None)
             if match:
@@ -28,7 +28,7 @@ def references(result: dict, trace: list) -> list:
     return refs
 
 
-def analyze(x: np.ndarray, fs: float, fr: float, machine: str) -> dict:
+def analyze(x: np.ndarray, fs: float, fr: float, machine: str, agent: bool = False) -> dict:
     freqs, sp = envelope_spectrum(x, fs)
     result = diagnose_from_spectrum(freqs, sp, fr, machine=machine, time_stats_=time_stats(x))
     trace = ["包络解调 · FFT 8192", f"物理诊断 · {result['verdict']}"]
@@ -36,6 +36,11 @@ def analyze(x: np.ndarray, fs: float, fr: float, machine: str) -> dict:
     result["spectrum"] = {"hz": freqs[mask].tolist(), "amplitude": sp[mask].tolist()}
     result["settings"] = {"fs": fs, "fr": fr, "machine": machine, "samples": len(x)}
     result["review"] = bool(result["confidence"] < REVIEW_THRESHOLD)
-    result["references"] = references(result, trace)
+    if agent:
+        from .agent import run
+
+        result["references"] = run(result, trace)
+    else:
+        result["references"] = references(result, trace)
     result["trace"] = trace
     return result

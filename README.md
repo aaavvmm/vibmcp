@@ -173,3 +173,11 @@ npm run dev
 3. workflow.references 按故障代码选择手册，正常结果查询包络谱判读规范。规则置信度低于 0.60 时追加复核章节。该阈值只用于演示分支，未经过现场标定。取 TF-IDF 前十条中标题包含目标的首条。无匹配则记录原因，手册不可用时仍返回物理诊断。
 4. 前端 Evidence 组件展示执行记录、原文和出处。TXT 适合阅读，JSON 保留频点和幅值。历史报告从 SQLite 读取当次快照，修改手册不会改写旧报告。升级前的记录没有频谱与引用，需重新提交原信号才能获得。
 5. 该流程由规则编排本地 Python 函数，不调用外部模型或 MCP 客户端。引用用于解释特征含义，不证明设备确有故障。样例为合成数据。
+
+## 可选 LangGraph 手册选路
+
+参考 [FaultLite-LLM](https://github.com/kustcl/FaultLite-LLM) 的轴承场景、[ReAct](https://github.com/langchain-ai/react-agent) 的图节点划分与 [AgentEvals](https://github.com/langchain-ai/agentevals) 的轨迹评测。这里使用单轮受限选路。
+
+1. 默认离线。仅供可信本机使用。服务进程用环境变量配置 ANTHROPIC_BASE_URL（HTTPS 根地址，追加 /v1/messages）、ANTHROPIC_AUTH_TOKEN（Bearer）、ANTHROPIC_MODEL。密钥不要写入代码。设置 VIBMCP_ENABLE_AGENT=1 后重启服务，勾选模型选路，单次请求可能计费。只发送故障代码、分数和工具说明。
+2. 跟读 workflow.analyze → agent.plan → route → tools 或 fallback。模型计划须严格匹配白名单、顺序和低分复核要求。异常或不匹配时回退。执行节点调用本地检索，物理结论不变。实际引用以章节快照为准。
+3. tests/test_agent.py 使用模拟调用。python -m vibmcp.eval_agent --live 会直接发起三次计费请求，独立于服务开关。model_exact 统计模型原始方案完全匹配数，final_coverage 统计包含回退后的章节命中案例数。三条固定输入只验证连通、正常路径和边界。2026-12-14 联调记录：三条请求均返回 HTTP 400，单独排查确认 InvalidSubscription。有效模型响应 0 条，模型准确率不可计算。三条均触发规则回退，最终章节命中 3/3。评测命令退出码为 1。恢复订阅后需重测。

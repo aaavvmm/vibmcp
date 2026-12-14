@@ -89,6 +89,7 @@ class History(BaseModel):
 
 class DiagnoseRequest(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
+    agent: bool = False
     signal: list[float] = Field(max_length=1000000, description="振动信号采样点")
     fs: float = Field(default=12000.0, gt=0, description="采样率 Hz")
     fr: float = Field(gt=0, description="转频 Hz")
@@ -112,7 +113,9 @@ def run_diagnose(req: DiagnoseRequest) -> dict:
             raise ValueError("signal 太短（<512 点），无法做谱分析")
         if np.all(x == x[0]):
             raise ValueError("恒定信号缺少振动信息")
-        r = analyze(x, req.fs, req.fr, machine=req.machine)
+        if req.agent and os.getenv("VIBMCP_ENABLE_AGENT") != "1":
+            raise HTTPException(403, "未开启模型调用，请设置 VIBMCP_ENABLE_AGENT=1 后重启服务")
+        r = analyze(x, req.fs, req.fr, machine=req.machine, agent=req.agent)
     except ValueError as e:
         _jlog("diagnose_error", error=str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e

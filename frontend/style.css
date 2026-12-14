@@ -244,3 +244,14 @@ h2 {
 .audit a {
   margin: 16px 0;
 }
+.agent-switch {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 16px 0;
+}
+.agent-switch input {
+  width: auto;
+  margin: 0;
+  accent-color: #007f70;
+}
