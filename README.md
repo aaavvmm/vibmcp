@@ -148,3 +148,20 @@ Python 3.10+ · MCP SDK 2.x (stdio) · numpy/scipy (信号处理) · matplotlib 
 - 诊断预设几何参数为 CWRU/MFPT/PU 三公开数据集的轴承，可用 `Z/d/D` 自定义
 - 合成信号为单共振载波模型（3kHz），真实结构的共振搜索请依赖 harness 的频带扫描
 - 置信度门控在 +5dB 下会多触发一次升级（-2.5pp 的单例翻错），取舍见 trace
+
+## React 诊断工作台
+
+先在根目录激活虚拟环境，按 REST 部署说明安装依赖并运行 python -m vibmcp.api。保持此终端运行，另开终端从仓库根目录执行以下命令（建议 Node.js 22.12+）。
+
+~~~bash
+cd frontend
+npm ci
+npm run dev
+~~~
+
+打开终端打印的本地地址（通常为 http://localhost:5173）。Vite 将 /healthz 和 /v1 转发到 127.0.0.1:8000。Dockerfile 仍独立部署 API。npm run build 生成 dist，部署静态文件时需配置同源 API 反向代理。
+
+1. 点击“开始诊断”。样例由 synth_signal 生成，BPFI、seed=0、信噪比 +5 dB。波形按区间保留极值，后端收到完整采样序列。也可导入无表头单列 CSV，每行一个数字，手动核对采样率和转频。
+2. 查看规则置信度、谐波族得分和特征频率，可下载 JSON。点击“查阅手册”用诊断标签检索，匹配度不代表故障概率。
+3. 在“历史记录”查看 SQLite 中的报告。历史不保存原始波形。每次提交诊断都会新增记录。
+4. 在 frontend 目录运行 node smoke.mjs 可复测。需要本机 Edge、根目录 .venv 和空闲端口 18746。测试使用独立临时目录。
